@@ -1,13 +1,10 @@
-FROM nginx:alpine
+FROM nginxinc/nginx-unprivileged:alpine
 
-# Remove default site config and apply Cloud Run-friendly config (port 8080)
-RUN rm /etc/nginx/conf.d/default.conf
-COPY nginx.conf /etc/nginx/conf.d/colour-code.conf
-
-COPY index.html manifest.webmanifest sw.js /usr/share/nginx/html/
-COPY styles /usr/share/nginx/html/styles
-COPY js /usr/share/nginx/html/js
-COPY icons /usr/share/nginx/html/icons
+COPY --chown=101:101 nginx.conf /etc/nginx/conf.d/default.conf
+COPY --chown=101:101 index.html manifest.webmanifest sw.js /usr/share/nginx/html/
+COPY --chown=101:101 styles /usr/share/nginx/html/styles
+COPY --chown=101:101 js /usr/share/nginx/html/js
+COPY --chown=101:101 icons /usr/share/nginx/html/icons
 
 EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]

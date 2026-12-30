@@ -1,6 +1,6 @@
 /**
  * Unified Pointer Events drag-and-drop controller.
- * Works identically on Chromebook mouse/trackpad and Android touchscreens.
+ * Works identically on desktop mouse/trackpad and mobile touchscreens.
  * Quick taps (< 6px movement) are delegated back to normal tap callbacks.
  *
  * Design notes:

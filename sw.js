@@ -1,4 +1,4 @@
-const CACHE_NAME = 'colour-code-v6';
+const CACHE_NAME = 'colour-code-v7';
 
 const PRECACHE_ASSETS = [
   './',
@@ -45,6 +45,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (!url.href.startsWith(self.registration.scope)) return;
 
   event.respondWith(
     caches.match(request).then((cached) => {

@@ -43,6 +43,8 @@
 
   <script type="module">
     import { PRESETS } from '../js/config.js';
+    import { escapeHtml } from '../js/ui.js';
+    import { loadPrefs, loadStats } from '../js/storage.js';
     import {
       packCode,
       unpackCode,
@@ -324,6 +326,82 @@
       assertEq(analysis.turnBreakdown[1].after, 1, 'Last turn narrows to 1');
       assert(analysis.aiWon && analysis.aiGuessesCount <= 5, 'AI benchmark <= 5');
       return `AI solved in ${analysis.aiGuessesCount} tries`;
+    });
+
+    // 9. Security & storage sanitization tests
+    test('escapeHtml escapes &, <, >, ", and single quotes', () => {
+      const out = escapeHtml(`<script>alert("x" & 'y')<\/script>`);
+      assertEq(out, '&lt;script&gt;alert(&quot;x&quot; &amp; &#39;y&#39;)&lt;/script&gt;', 'HTML escaping');
+    });
+
+    test('loadPrefs clamps tampered customConfig and rejects invalid enums', () => {
+      const key = 'colour_code_prefs_v1';
+      const backup = window.localStorage.getItem(key);
+      try {
+        window.localStorage.setItem(key, JSON.stringify({
+          theme: 'evil-theme',
+          lastMode: 'admin',
+          lastPreset: 'hacked',
+          aiLevel: 'godmode',
+          colourblind: 'yes',
+          dragEnabled: 0,
+          customConfig: { codeLength: 999, numColours: 1, maxAttempts: 500, allowDuplicates: 'nope' }
+        }));
+        const p = loadPrefs();
+        assertEq(p.theme, 'tabletop-wood', 'invalid theme rejected');
+        assertEq(p.lastMode, 'codebreaker', 'invalid mode rejected');
+        assertEq(p.lastPreset, 'classic', 'invalid preset rejected');
+        assertEq(p.aiLevel, 'master', 'invalid aiLevel rejected');
+        assertEq(p.colourblind, false, 'non-bool coerced to default');
+        assertEq(p.dragEnabled, true, 'non-bool dragEnabled coerced to default');
+        assertEq(p.customConfig.codeLength, 6, 'codeLength clamped to max 6');
+        assertEq(p.customConfig.numColours, 6, 'numColours clamped to min 6');
+        assertEq(p.customConfig.maxAttempts, 12, 'maxAttempts clamped to max 12');
+        assertEq(p.customConfig.allowDuplicates, true, 'non-bool allowDuplicates defaulted');
+      } finally {
+        if (backup === null) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, backup);
+      }
+    });
+
+    test('loadStats filters invalid/prototype keys and malformed recentGames', () => {
+      const key = 'colour_code_stats_v1';
+      const backup = window.localStorage.getItem(key);
+      try {
+        window.localStorage.setItem(key, JSON.stringify({
+          byPreset: {
+            classic: {
+              played: -5,
+              won: 3,
+              currentStreak: 'bad',
+              bestStreak: 2.9,
+              totalGuessesOnWins: 12,
+              guessDistribution: {
+                '3': 2,
+                '999': 50,
+                '__proto__': 9,
+                'constructor': 7,
+                '4': -1
+              }
+            }
+          },
+          recentGames: [
+            { mode: 'codebreaker', presetId: 'classic', won: true, guesses: 99, maxAttempts: 10, ts: 100 },
+            { mode: 'badmode', presetId: 'classic', won: true, guesses: 3, maxAttempts: 10 },
+            null
+          ]
+        }));
+        const s = loadStats();
+        assertEq(s.byPreset.classic.played, 0, 'negative played clamped to 0');
+        assertEq(s.byPreset.classic.currentStreak, 0, 'non-numeric streak clamped to 0');
+        assertEq(s.byPreset.classic.bestStreak, 2, 'float truncated');
+        assertEq(Object.keys(s.byPreset.classic.guessDistribution), ['3'], 'only valid guess keys retained');
+        assertEq(s.recentGames.length, 1, 'malformed recentGames dropped');
+        assertEq(s.recentGames[0].guesses, 10, 'guesses clamped to maxAttempts');
+      } finally {
+        if (backup === null) window.localStorage.removeItem(key);
+        else window.localStorage.setItem(key, backup);
+      }
     });
 
     // Render results

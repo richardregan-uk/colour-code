@@ -1298,7 +1298,7 @@ if (elToggleDrag) {
   });
 }
 
-// Keyboard shortcuts (Chromebook / desktop)
+// Keyboard shortcuts (desktop)
 window.addEventListener('keydown', (e) => {
   if (elModalRoot.children.length > 0 || elHandoffRoot.children.length > 0) return;
   if (state.status !== 'playing' || state.mode === 'codemaker') return;

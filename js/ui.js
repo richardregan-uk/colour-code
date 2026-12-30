@@ -5,7 +5,8 @@ export function escapeHtml(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export function getPegStyleVars(colourId, theme) {
@@ -738,7 +739,7 @@ export function renderHelpModal({ modalRoot, onClose }) {
           <ul class="deduction-list">
             <li><strong>Tap or Drag</strong> pegs from the bottom tray into any socket in the active row.</li>
             <li><strong>Drag between slots</strong> to swap pegs around before submitting.</li>
-            <li><strong>Keyboard (Chromebook/desktop):</strong> Keys <code>1–8</code> place a colour, <code>←/→</code> move the cursor, <code>Backspace</code> removes, <code>Enter</code> submits, and <code>H</code> steps through Coach hints.</li>
+            <li><strong>Keyboard (desktop):</strong> Keys <code>1–8</code> place a colour, <code>←/→</code> move the cursor, <code>Backspace</code> removes, <code>Enter</code> submits, and <code>H</code> steps through Coach hints.</li>
           </ul>
         </div>
 
