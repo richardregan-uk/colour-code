@@ -1,11 +1,17 @@
 /**
  * Unified Pointer Events drag-and-drop controller.
  * Works identically on Chromebook mouse/trackpad and Android touchscreens.
- * Quick taps (< 8px movement) are delegated back to normal tap callbacks.
+ * Quick taps (< 6px movement) are delegated back to normal tap callbacks.
  *
- * Strictly guarantees at most one floating `.drag-ghost` at any time and cleans
- * up on pointerup, pointercancel, lostpointercapture, blur, visibilitychange,
- * contextmenu, or a new pointerdown.
+ * Design notes:
+ * - No setPointerCapture / lostpointercapture traps (Android Chrome fires
+ *   lostpointercapture prematurely on implicit touch capture). Window listeners
+ *   receive the full gesture cleanly.
+ * - Caches drop target rects once when drag starts and uses magnetic distance
+ *   matching against both pointer and visual ghost centers (zero layout thrash
+ *   during pointermove, forgiving alignment on touchscreens).
+ * - Uses GPU translate3d() for the floating ghost and strictly guarantees at
+ *   most one `.drag-ghost` exists at any time.
  */
 
 export function cleanupAllGhosts() {
@@ -32,10 +38,44 @@ export function attachDragController({
     }
   }
 
-  function findDropSlot(clientX, clientY) {
-    const el = document.elementFromPoint(clientX, clientY);
-    if (!el) return null;
-    return el.closest('[data-drop-slot]') || null;
+  function cacheDropTargets(scope) {
+    const targets = [];
+    rootEl.querySelectorAll('[data-drop-slot]').forEach((el) => {
+      if ((el.dataset.dropScope || 'board') !== scope) return;
+      const index = Number(el.dataset.dropSlot);
+      if (Number.isNaN(index)) return;
+      const r = el.getBoundingClientRect();
+      targets.push({
+        el,
+        index,
+        cx: r.left + r.width / 2,
+        cy: r.top + r.height / 2,
+        radius: Math.max(r.width, r.height) * 0.5 + 22
+      });
+    });
+    return targets;
+  }
+
+  function findBestSlot(targets, clientX, clientY, ghostY) {
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i];
+      const dPointer = Math.hypot(clientX - t.cx, clientY - t.cy);
+      const dGhost = ghostY !== clientY ? Math.hypot(clientX - t.cx, ghostY - t.cy) : dPointer;
+      const d = dGhost < dPointer ? dGhost : dPointer;
+      if (d <= t.radius && d < bestDist) {
+        bestDist = d;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  function positionGhost(x, y) {
+    if (activeGhost) {
+      activeGhost.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.12)`;
+    }
   }
 
   function cleanupGhost() {
@@ -48,17 +88,7 @@ export function attachDragController({
   }
 
   function abortDrag() {
-    const current = state;
     state = null;
-    if (current?.sourceEl && current.captured) {
-      try {
-        if (current.sourceEl.hasPointerCapture?.(current.pointerId)) {
-          current.sourceEl.releasePointerCapture(current.pointerId);
-        }
-      } catch {
-        // ignore if element was detached
-      }
-    }
     cleanupGhost();
   }
 
@@ -79,34 +109,33 @@ export function attachDragController({
     const slotIndex = kind === 'slot' ? Number(source.dataset.slotIndex) : -1;
     const scope = source.dataset.dragScope || 'board';
     const dragAllowed = Boolean(isDragEnabled());
-
-    let captured = false;
-    if (dragAllowed) {
-      try {
-        source.setPointerCapture(e.pointerId);
-        captured = true;
-      } catch {
-        captured = false;
-      }
-    }
+    const offsetY = e.pointerType === 'touch' ? -26 : 0;
 
     state = {
       pointerId: e.pointerId,
+      pointerType: e.pointerType || 'mouse',
       kind,
       colourId,
       slotIndex,
       scope,
       startX: e.clientX,
       startY: e.clientY,
+      offsetY,
       dragging: false,
       dragAllowed,
-      captured,
-      sourceEl: source
+      targets: []
     };
   }
 
   function handlePointerMove(e) {
     if (!state || e.pointerId !== state.pointerId) return;
+
+    // Catch mouse releases that occurred outside the browser window
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+      abortDrag();
+      return;
+    }
+
     if (!state.dragAllowed || !isDragEnabled()) {
       if (activeGhost) cleanupGhost();
       state.dragging = false;
@@ -118,8 +147,9 @@ export function attachDragController({
     const dist = Math.hypot(dx, dy);
 
     if (!state.dragging) {
-      if (dist < 8) return;
+      if (dist < 6) return;
       state.dragging = true;
+      state.targets = cacheDropTargets(state.scope);
 
       // Ensure strictly one ghost exists before adding a new one
       cleanupGhost();
@@ -130,17 +160,16 @@ export function attachDragController({
       activeGhost = ghost;
     }
 
-    if (activeGhost) {
-      activeGhost.style.left = `${e.clientX}px`;
-      activeGhost.style.top = `${e.clientY}px`;
-    }
+    const ghostY = e.clientY + state.offsetY;
+    positionGhost(e.clientX, ghostY);
 
-    const slot = findDropSlot(e.clientX, e.clientY);
-    if (slot !== lastHoverSlot) {
+    const best = findBestSlot(state.targets, e.clientX, e.clientY, ghostY);
+    const bestEl = best ? best.el : null;
+    if (bestEl !== lastHoverSlot) {
       clearHover();
-      if (slot && (slot.dataset.dropScope || 'board') === state.scope) {
-        slot.classList.add('drag-over');
-        lastHoverSlot = slot;
+      if (bestEl) {
+        bestEl.classList.add('drag-over');
+        lastHoverSlot = bestEl;
       }
     }
   }
@@ -149,6 +178,7 @@ export function attachDragController({
     if (!state || e.pointerId !== state.pointerId) return;
     const current = state;
     const dist = Math.hypot(e.clientX - current.startX, e.clientY - current.startY);
+    const ghostY = e.clientY + current.offsetY;
 
     // Clean up ghost and state FIRST so nothing can ever remain floating
     abortDrag();
@@ -164,18 +194,13 @@ export function attachDragController({
       return;
     }
 
-    const slot = findDropSlot(e.clientX, e.clientY);
-    if (!slot || (slot.dataset.dropScope || 'board') !== current.scope) {
-      return;
-    }
-
-    const targetIndex = Number(slot.dataset.dropSlot);
-    if (Number.isNaN(targetIndex)) return;
+    const best = findBestSlot(current.targets, e.clientX, e.clientY, ghostY);
+    if (!best) return;
 
     if (current.kind === 'palette') {
-      onDropColour?.(current.colourId, targetIndex, current.scope);
-    } else if (current.kind === 'slot' && current.slotIndex !== targetIndex) {
-      onSwapSlots?.(current.slotIndex, targetIndex, current.scope);
+      onDropColour?.(current.colourId, best.index, current.scope);
+    } else if (current.kind === 'slot' && current.slotIndex !== best.index) {
+      onSwapSlots?.(current.slotIndex, best.index, current.scope);
     }
   }
 
@@ -184,17 +209,23 @@ export function attachDragController({
     abortDrag();
   }
 
+  function handleContextMenu(e) {
+    // Prevent Android long-press menu from cancelling an active peg drag
+    if (state && (state.dragging || state.dragAllowed)) {
+      e.preventDefault();
+    }
+  }
+
   function handleVisibilityChange() {
     if (document.hidden) abortDrag();
   }
 
   rootEl.addEventListener('pointerdown', handlePointerDown);
-  rootEl.addEventListener('lostpointercapture', handlePointerCancel, true);
-  window.addEventListener('pointermove', handlePointerMove);
+  rootEl.addEventListener('contextmenu', handleContextMenu);
+  window.addEventListener('pointermove', handlePointerMove, { passive: true });
   window.addEventListener('pointerup', handlePointerUp);
   window.addEventListener('pointercancel', handlePointerCancel);
   window.addEventListener('blur', abortDrag);
-  window.addEventListener('contextmenu', abortDrag);
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
   return {
@@ -202,12 +233,11 @@ export function attachDragController({
     destroy: () => {
       abortDrag();
       rootEl.removeEventListener('pointerdown', handlePointerDown);
-      rootEl.removeEventListener('lostpointercapture', handlePointerCancel, true);
+      rootEl.removeEventListener('contextmenu', handleContextMenu);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);
       window.removeEventListener('blur', abortDrag);
-      window.removeEventListener('contextmenu', abortDrag);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     }
   };

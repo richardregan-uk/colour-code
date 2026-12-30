@@ -16,7 +16,7 @@
     transparent 22px
   );
 
-  --header-bg: rgba(44, 29, 19, 0.92);
+  --header-bg: rgba(44, 29, 19, 0.97);
   --header-border: rgba(201, 160, 108, 0.28);
 
   --board-bg: linear-gradient(180deg, #9a7048 0%, #7d5533 48%, #634024 100%);
@@ -87,7 +87,7 @@
   --bg-app-gradient: radial-gradient(circle at 18% 8%, #222a36 0%, #141922 55%, #0d1117 100%);
   --bg-pattern: none;
 
-  --header-bg: rgba(18, 22, 29, 0.92);
+  --header-bg: rgba(18, 22, 29, 0.97);
   --header-border: rgba(196, 169, 114, 0.25);
 
   --board-bg: linear-gradient(180deg, #27303c 0%, #1f2630 50%, #181e27 100%);
@@ -154,7 +154,7 @@
     linear-gradient(rgba(0, 247, 254, 0.055) 1px, transparent 1px),
     linear-gradient(90deg, rgba(255, 46, 155, 0.055) 1px, transparent 1px);
 
-  --header-bg: rgba(11, 7, 30, 0.92);
+  --header-bg: rgba(11, 7, 30, 0.97);
   --header-border: rgba(0, 247, 254, 0.35);
 
   --board-bg: linear-gradient(180deg, rgba(22, 13, 52, 0.96) 0%, rgba(12, 8, 33, 0.98) 100%);
@@ -225,4 +225,11 @@
 
 [data-theme="arcade-neon"] .key-peg.misplaced {
   box-shadow: 0 0 8px rgba(8, 247, 254, 0.8);
+}
+
+/* Keep mobile & tablet scrolling fast by dropping the repeating background texture */
+@media (max-width: 899px) {
+  body {
+    background-image: var(--bg-app-gradient);
+  }
 }
