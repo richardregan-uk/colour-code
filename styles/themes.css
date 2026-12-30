@@ -69,8 +69,12 @@
   --warning: #f5b942;
   --warning-soft: rgba(245, 185, 66, 0.18);
 
-  --key-black-bg: radial-gradient(circle at 35% 30%, #5a5450 0%, #1d1917 55%, #090706 100%);
-  --key-black-border: rgba(255, 235, 210, 0.35);
+  --key-tray-bg: rgba(255, 232, 196, 0.14);
+  --key-tray-border: rgba(235, 198, 140, 0.32);
+  --key-empty-bg: rgba(36, 20, 10, 0.75);
+  --key-black-bg: radial-gradient(circle at 32% 28%, #7c746e 0%, #241f1c 50%, #090706 100%);
+  --key-black-border: #f6d58e;
+  --key-black-shadow: 0 0 0 1px rgba(15, 8, 2, 0.65), 0 2px 5px rgba(0, 0, 0, 0.55);
   --key-white-bg: radial-gradient(circle at 35% 30%, #ffffff 0%, #f1e9db 62%, #bfb19a 100%);
   --key-white-border: rgba(65, 44, 24, 0.4);
 
@@ -134,8 +138,12 @@
   --warning: #f5c156;
   --warning-soft: rgba(245, 193, 86, 0.16);
 
-  --key-black-bg: radial-gradient(circle at 35% 30%, #636b78 0%, #1f242c 55%, #090b0f 100%);
-  --key-black-border: rgba(255, 255, 255, 0.28);
+  --key-tray-bg: rgba(255, 255, 255, 0.08);
+  --key-tray-border: rgba(212, 179, 112, 0.28);
+  --key-empty-bg: rgba(6, 9, 14, 0.85);
+  --key-black-bg: radial-gradient(circle at 32% 28%, #8e98a8 0%, #232933 50%, #080a0e 100%);
+  --key-black-border: #f2d28b;
+  --key-black-shadow: 0 0 0 1px rgba(0, 0, 0, 0.75), 0 2px 6px rgba(0, 0, 0, 0.6);
   --key-white-bg: radial-gradient(circle at 35% 30%, #ffffff 0%, #e5e9ef 65%, #a9b2bf 100%);
   --key-white-border: rgba(20, 26, 36, 0.45);
 
@@ -201,8 +209,12 @@
   --warning: #ffe600;
   --warning-soft: rgba(255, 230, 0, 0.16);
 
+  --key-tray-bg: rgba(8, 247, 254, 0.07);
+  --key-tray-border: rgba(8, 247, 254, 0.28);
+  --key-empty-bg: rgba(7, 4, 18, 0.85);
   --key-black-bg: radial-gradient(circle at 35% 30%, #ff85e2 0%, #ff2e9b 50%, #7d0044 100%);
-  --key-black-border: rgba(255, 179, 238, 0.85);
+  --key-black-border: #ffb3ee;
+  --key-black-shadow: 0 0 9px rgba(255, 46, 155, 0.85);
   --key-white-bg: radial-gradient(circle at 35% 30%, #ffffff 0%, #a8fbff 55%, #08b3ba 100%);
   --key-white-border: rgba(168, 251, 255, 0.9);
 
