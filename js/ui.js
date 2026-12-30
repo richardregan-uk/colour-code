@@ -185,13 +185,17 @@ export function renderNewGameModal({
           }
 
           <div class="modal-section">
-            <div class="modal-label">Theme</div>
+            <div class="modal-label">Theme &amp; Controls</div>
             <div class="theme-pills">
               ${THEMES.map(
                 (t) =>
                   `<button type="button" class="theme-pill ${prefs.theme === t.id ? 'active' : ''}" data-pick-theme="${t.id}">${escapeHtml(t.label)}</button>`
               ).join('')}
             </div>
+            <label class="toggle-row" style="margin-top:0.25rem;">
+              <span>Drag &amp; drop pegs (tap-only when off)</span>
+              <input type="checkbox" ${prefs.dragEnabled !== false ? 'checked' : ''} data-drag-toggle="1">
+            </label>
           </div>
 
           <button type="button" class="btn btn-primary btn-block" data-action="start">
@@ -259,6 +263,13 @@ export function renderNewGameModal({
         draw();
       });
     });
+
+    const dragToggle = modalRoot.querySelector('[data-drag-toggle]');
+    if (dragToggle) {
+      dragToggle.addEventListener('change', () => {
+        onStart?.({ previewDragEnabled: dragToggle.checked });
+      });
+    }
 
     modalRoot.querySelector('[data-action="start"]').addEventListener('click', () => {
       modalRoot.innerHTML = '';

@@ -44,6 +44,7 @@ const elPaletteTray = document.getElementById('palette-tray');
 const elCoachPanel = document.getElementById('coach-panel');
 const elAiPanel = document.getElementById('ai-panel');
 const elThemePills = document.getElementById('theme-pills');
+const elToggleDrag = document.getElementById('toggle-drag-enabled');
 const elModalRoot = document.getElementById('modal-root');
 const elHandoffRoot = document.getElementById('handoff-root');
 const elToastRoot = document.getElementById('toast-root');
@@ -152,6 +153,17 @@ function applyCoachToggle(enabled, skipRender = false) {
     renderStatusBanner();
     renderRows();
   }
+}
+
+let dragController = null;
+function applyDragEnabled(enabled) {
+  prefs.dragEnabled = Boolean(enabled);
+  document.body.classList.toggle('drag-disabled', !prefs.dragEnabled);
+  if (elToggleDrag) elToggleDrag.checked = prefs.dragEnabled;
+  if (!prefs.dragEnabled) {
+    dragController?.abort();
+  }
+  savePrefs(prefs);
 }
 
 function resetSolver() {
@@ -1229,6 +1241,10 @@ function openNewGameModal() {
         applyTheme(payload.previewTheme);
         return;
       }
+      if (payload.previewDragEnabled !== undefined) {
+        applyDragEnabled(payload.previewDragEnabled);
+        return;
+      }
       startNewRound(payload);
     }
   });
@@ -1258,8 +1274,9 @@ btnHelp.addEventListener('click', () => {
 });
 
 // Pointer-based Drag & Drop + Tap handler
-attachDragController({
+dragController = attachDragController({
   rootEl: document.getElementById('app-main'),
+  isDragEnabled: () => prefs.dragEnabled,
   buildPegEl: (colourId) => buildPegElement(colourId, prefs.theme),
   onDropColour: (colourId, targetSlot) => placeColourInDraft(colourId, targetSlot),
   onSwapSlots: (fromSlot, toSlot) => swapDraftSlots(fromSlot, toSlot),
@@ -1273,6 +1290,13 @@ attachDragController({
     }
   }
 });
+
+if (elToggleDrag) {
+  elToggleDrag.addEventListener('change', () => {
+    applyDragEnabled(elToggleDrag.checked);
+    showToast(prefs.dragEnabled ? 'Drag & drop enabled' : 'Tap-only mode enabled');
+  });
+}
 
 // Keyboard shortcuts (Chromebook / desktop)
 window.addEventListener('keydown', (e) => {
@@ -1349,5 +1373,6 @@ applyTheme(prefs.theme, true);
 applyColourblind(prefs.colourblind);
 applySound(prefs.soundEnabled);
 applyCoachToggle(prefs.coachEnabled, true);
+applyDragEnabled(prefs.dragEnabled !== false);
 // Start straight into Codebreaker on boot (so reopening always gives an immediate playable board)
 startNewRound({ mode: prefs.lastMode === 'passplay' ? 'codebreaker' : prefs.lastMode });

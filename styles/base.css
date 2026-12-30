@@ -464,6 +464,12 @@ body.colourblind .peg-symbol {
   cursor: grabbing;
 }
 
+body.drag-disabled .peg-draggable,
+body.drag-disabled .palette-peg-btn {
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
 /* Feedback Key Peg Cluster */
 .row-feedback {
   display: grid;

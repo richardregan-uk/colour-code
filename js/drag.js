@@ -2,10 +2,27 @@
  * Unified Pointer Events drag-and-drop controller.
  * Works identically on Chromebook mouse/trackpad and Android touchscreens.
  * Quick taps (< 8px movement) are delegated back to normal tap callbacks.
+ *
+ * Strictly guarantees at most one floating `.drag-ghost` at any time and cleans
+ * up on pointerup, pointercancel, lostpointercapture, blur, visibilitychange,
+ * contextmenu, or a new pointerdown.
  */
 
-export function attachDragController({ rootEl, onDropColour, onSwapSlots, onTapPalette, onTapSlot, buildPegEl }) {
+export function cleanupAllGhosts() {
+  document.querySelectorAll('.drag-ghost').forEach((el) => el.remove());
+}
+
+export function attachDragController({
+  rootEl,
+  isDragEnabled = () => true,
+  onDropColour,
+  onSwapSlots,
+  onTapPalette,
+  onTapSlot,
+  buildPegEl
+}) {
   let state = null;
+  let activeGhost = null;
   let lastHoverSlot = null;
 
   function clearHover() {
@@ -18,19 +35,39 @@ export function attachDragController({ rootEl, onDropColour, onSwapSlots, onTapP
   function findDropSlot(clientX, clientY) {
     const el = document.elementFromPoint(clientX, clientY);
     if (!el) return null;
-    const slot = el.closest('[data-drop-slot]');
-    return slot || null;
+    return el.closest('[data-drop-slot]') || null;
   }
 
   function cleanupGhost() {
-    if (state?.ghost) {
-      state.ghost.remove();
-      state.ghost = null;
+    if (activeGhost) {
+      activeGhost.remove();
+      activeGhost = null;
     }
+    cleanupAllGhosts();
     clearHover();
   }
 
+  function abortDrag() {
+    const current = state;
+    state = null;
+    if (current?.sourceEl && current.captured) {
+      try {
+        if (current.sourceEl.hasPointerCapture?.(current.pointerId)) {
+          current.sourceEl.releasePointerCapture(current.pointerId);
+        }
+      } catch {
+        // ignore if element was detached
+      }
+    }
+    cleanupGhost();
+  }
+
   function handlePointerDown(e) {
+    // Always abort any previous drag/ghost first (prevents multi-touch stacking)
+    if (state || activeGhost) {
+      abortDrag();
+    }
+
     if (e.button !== undefined && e.button !== 0) return;
     const source = e.target.closest('[data-drag-source]');
     if (!source || source.disabled) return;
@@ -41,6 +78,17 @@ export function attachDragController({ rootEl, onDropColour, onSwapSlots, onTapP
 
     const slotIndex = kind === 'slot' ? Number(source.dataset.slotIndex) : -1;
     const scope = source.dataset.dragScope || 'board';
+    const dragAllowed = Boolean(isDragEnabled());
+
+    let captured = false;
+    if (dragAllowed) {
+      try {
+        source.setPointerCapture(e.pointerId);
+        captured = true;
+      } catch {
+        captured = false;
+      }
+    }
 
     state = {
       pointerId: e.pointerId,
@@ -51,19 +99,20 @@ export function attachDragController({ rootEl, onDropColour, onSwapSlots, onTapP
       startX: e.clientX,
       startY: e.clientY,
       dragging: false,
-      ghost: null,
+      dragAllowed,
+      captured,
       sourceEl: source
     };
-
-    try {
-      source.setPointerCapture(e.pointerId);
-    } catch {
-      // ignore if capture fails
-    }
   }
 
   function handlePointerMove(e) {
     if (!state || e.pointerId !== state.pointerId) return;
+    if (!state.dragAllowed || !isDragEnabled()) {
+      if (activeGhost) cleanupGhost();
+      state.dragging = false;
+      return;
+    }
+
     const dx = e.clientX - state.startX;
     const dy = e.clientY - state.startY;
     const dist = Math.hypot(dx, dy);
@@ -72,15 +121,19 @@ export function attachDragController({ rootEl, onDropColour, onSwapSlots, onTapP
       if (dist < 8) return;
       state.dragging = true;
 
+      // Ensure strictly one ghost exists before adding a new one
+      cleanupGhost();
       const ghost = document.createElement('div');
       ghost.className = 'drag-ghost';
       ghost.appendChild(buildPegEl(state.colourId));
       document.body.appendChild(ghost);
-      state.ghost = ghost;
+      activeGhost = ghost;
     }
 
-    state.ghost.style.left = `${e.clientX}px`;
-    state.ghost.style.top = `${e.clientY}px`;
+    if (activeGhost) {
+      activeGhost.style.left = `${e.clientX}px`;
+      activeGhost.style.top = `${e.clientY}px`;
+    }
 
     const slot = findDropSlot(e.clientX, e.clientY);
     if (slot !== lastHoverSlot) {
@@ -95,12 +148,14 @@ export function attachDragController({ rootEl, onDropColour, onSwapSlots, onTapP
   function handlePointerUp(e) {
     if (!state || e.pointerId !== state.pointerId) return;
     const current = state;
-    state = null;
+    const dist = Math.hypot(e.clientX - current.startX, e.clientY - current.startY);
 
-    const slot = current.dragging ? findDropSlot(e.clientX, e.clientY) : null;
-    cleanupGhost();
+    // Clean up ghost and state FIRST so nothing can ever remain floating
+    abortDrag();
 
     if (!current.dragging) {
+      // When drag is off, ignore long scroll-drags (> 24px) so scrolling never places a peg
+      if (!current.dragAllowed && dist > 24) return;
       if (current.kind === 'palette') {
         onTapPalette?.(current.colourId, current.scope);
       } else if (current.kind === 'slot') {
@@ -109,6 +164,7 @@ export function attachDragController({ rootEl, onDropColour, onSwapSlots, onTapP
       return;
     }
 
+    const slot = findDropSlot(e.clientX, e.clientY);
     if (!slot || (slot.dataset.dropScope || 'board') !== current.scope) {
       return;
     }
@@ -124,21 +180,35 @@ export function attachDragController({ rootEl, onDropColour, onSwapSlots, onTapP
   }
 
   function handlePointerCancel(e) {
-    if (!state || e.pointerId !== state.pointerId) return;
-    state = null;
-    cleanupGhost();
+    if (!state || (e && e.pointerId !== undefined && e.pointerId !== state.pointerId)) return;
+    abortDrag();
+  }
+
+  function handleVisibilityChange() {
+    if (document.hidden) abortDrag();
   }
 
   rootEl.addEventListener('pointerdown', handlePointerDown);
+  rootEl.addEventListener('lostpointercapture', handlePointerCancel, true);
   window.addEventListener('pointermove', handlePointerMove);
   window.addEventListener('pointerup', handlePointerUp);
   window.addEventListener('pointercancel', handlePointerCancel);
+  window.addEventListener('blur', abortDrag);
+  window.addEventListener('contextmenu', abortDrag);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
 
-  return () => {
-    cleanupGhost();
-    rootEl.removeEventListener('pointerdown', handlePointerDown);
-    window.removeEventListener('pointermove', handlePointerMove);
-    window.removeEventListener('pointerup', handlePointerUp);
-    window.removeEventListener('pointercancel', handlePointerCancel);
+  return {
+    abort: abortDrag,
+    destroy: () => {
+      abortDrag();
+      rootEl.removeEventListener('pointerdown', handlePointerDown);
+      rootEl.removeEventListener('lostpointercapture', handlePointerCancel, true);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
+      window.removeEventListener('blur', abortDrag);
+      window.removeEventListener('contextmenu', abortDrag);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }
   };
 }

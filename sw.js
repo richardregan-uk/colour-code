@@ -1,4 +1,4 @@
-const CACHE_NAME = 'colour-code-v3';
+const CACHE_NAME = 'colour-code-v4';
 
 const PRECACHE_ASSETS = [
   './',

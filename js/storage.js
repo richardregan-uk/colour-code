@@ -10,6 +10,7 @@ const DEFAULT_PREFS = {
   colourblind: false,
   soundEnabled: true,
   coachEnabled: true,
+  dragEnabled: true,
   lastMode: 'codebreaker',
   lastPreset: 'classic',
   customConfig: {
