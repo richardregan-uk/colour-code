@@ -1,6 +1,6 @@
 # Colour Code
 
-**Colour Code** is a free, open-source, offline-capable **Code Breaker / Mastermind** style puzzle game built as a Progressive Web App (PWA) with zero external dependencies and no build step.
+**Colour Code** is a free, offline-capable **code-breaking deduction puzzle game** built as a Progressive Web App (PWA) with zero external dependencies and no build step.
 
 Play it directly in any modern browser, or install it to your phone, tablet, or desktop home screen for offline play.
 

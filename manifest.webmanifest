@@ -1,7 +1,7 @@
 {
   "name": "Colour Code",
   "short_name": "Colour Code",
-  "description": "Tactile Code Breaker / Mastermind puzzle game with AI opponent, coaching tools, and offline play.",
+  "description": "Tactile code-breaking deduction puzzle game with AI opponent, coaching tools, and offline play.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

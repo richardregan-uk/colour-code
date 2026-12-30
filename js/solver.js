@@ -1,6 +1,6 @@
 /**
  * Pure game rules, bit-packed solver, AI opponent, and Coach analytics
- * for Colour Code (Mastermind / John Lewis Code Breaker).
+ * for Colour Code (code-breaking deduction puzzle).
  *
  * Encoding: each peg colour (0..7) occupies 3 bits, LSB = position 0.
  * Codes up to length 6 fit comfortably inside an 18-bit signed integer.
