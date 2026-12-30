@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Colour Code — Solver Unit Tests</title>
+  <style>
+    body {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: #141820;
+      color: #e6ecf5;
+      padding: 1.5rem;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    h1 { margin-top: 0; font-size: 1.3rem; }
+    .summary {
+      padding: 0.8rem 1rem;
+      border-radius: 10px;
+      font-weight: 700;
+      margin-bottom: 1rem;
+      background: #1f2633;
+      border: 1px solid #334055;
+    }
+    .summary.pass { background: #143624; border-color: #2eb872; color: #8cf2b8; }
+    .summary.fail { background: #3b171b; border-color: #e55364; color: #ff99a4; }
+    ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+    li {
+      padding: 0.45rem 0.7rem;
+      border-radius: 7px;
+      background: #1b222e;
+      font-size: 0.88rem;
+      border-left: 4px solid #334055;
+    }
+    li.pass { border-left-color: #2eb872; }
+    li.fail { border-left-color: #e55364; color: #ffb3bc; }
+  </style>
+</head>
+<body>
+  <h1>Colour Code — Solver Unit Test Suite</h1>
+  <div class="summary" id="summary">Running tests…</div>
+  <ul id="results"></ul>
+
+  <script type="module">
+    import { PRESETS } from '../js/config.js';
+    import {
+      packCode,
+      unpackCode,
+      scoreCodes,
+      scorePacked,
+      generateSearchSpace,
+      filterCandidates,
+      chooseNextGuess,
+      findContradictions,
+      buildCoachHint,
+      analyzeGame
+    } from '../js/solver.js';
+
+    const results = [];
+    const resultsEl = document.getElementById('results');
+    const summaryEl = document.getElementById('summary');
+
+    function assert(cond, msg) {
+      if (!cond) throw new Error(msg || 'Assertion failed');
+    }
+
+    function assertEq(actual, expected, msg) {
+      const a = JSON.stringify(actual);
+      const e = JSON.stringify(expected);
+      if (a !== e) {
+        throw new Error(`${msg || 'Mismatch'}: expected ${e}, got ${a}`);
+      }
+    }
+
+    function test(name, fn) {
+      try {
+        const detail = fn();
+        results.push({ name, ok: true, detail: detail || '' });
+      } catch (err) {
+        results.push({ name, ok: false, detail: err.message });
+      }
+    }
+
+    // 1. Bit-packing round trips
+    test('packCode / unpackCode round-trip (len 4, 5, 6)', () => {
+      const samples = [
+        [0, 0, 0, 0],
+        [5, 3, 1, 2],
+        [7, 6, 5, 4, 3],
+        [0, 7, 2, 5, 1, 6]
+      ];
+      for (const s of samples) {
+        const p = packCode(s);
+        const u = unpackCode(p, s.length);
+        assertEq(u, s, `round-trip for ${JSON.stringify(s)}`);
+      }
+    });
+
+    // 2. scoreCodes & scorePacked edge cases
+    test('scoreCodes: all exact match', () => {
+      assertEq(scoreCodes([1, 2, 3, 4], [1, 2, 3, 4]), { black: 4, white: 0 });
+    });
+
+    test('scoreCodes: zero match', () => {
+      assertEq(scoreCodes([0, 0, 1, 1], [2, 3, 4, 5]), { black: 0, white: 0 });
+    });
+
+    test('scoreCodes: all misplaced', () => {
+      assertEq(scoreCodes([0, 1, 2, 3], [3, 2, 1, 0]), { black: 0, white: 4 });
+    });
+
+    test('scoreCodes: duplicates in secret only', () => {
+      assertEq(scoreCodes([0, 0, 1, 2], [0, 3, 4, 5]), { black: 1, white: 0 });
+      assertEq(scoreCodes([0, 0, 1, 2], [3, 4, 0, 5]), { black: 0, white: 1 });
+    });
+
+    test('scoreCodes: duplicates in guess only', () => {
+      assertEq(scoreCodes([0, 1, 2, 3], [0, 0, 0, 0]), { black: 1, white: 0 });
+      assertEq(scoreCodes([1, 2, 3, 4], [0, 0, 0, 4]), { black: 1, white: 0 });
+      assertEq(scoreCodes([1, 2, 3, 0], [0, 0, 0, 4]), { black: 0, white: 1 });
+    });
+
+    test('scoreCodes: duplicates in both secret and guess', () => {
+      assertEq(scoreCodes([0, 0, 1, 1], [0, 1, 0, 2]), { black: 1, white: 2 });
+      assertEq(scoreCodes([1, 1, 2, 2], [2, 2, 1, 1]), { black: 0, white: 4 });
+      assertEq(scoreCodes([0, 0, 0, 1], [0, 0, 1, 1]), { black: 3, white: 0 });
+    });
+
+    test('scorePacked matches scoreCodes across lengths 4, 5, 6', () => {
+      const pairs = [
+        [[0, 0, 1, 2], [0, 2, 1, 1]],
+        [[7, 6, 5, 4, 3], [3, 6, 7, 7, 3]],
+        [[0, 1, 1, 2, 7, 7], [7, 1, 2, 1, 0, 7]]
+      ];
+      for (const [s, g] of pairs) {
+        const expected = scoreCodes(s, g);
+        const actual = scorePacked(packCode(s), packCode(g), s.length);
+        assertEq(actual, expected, `packed mismatch for ${JSON.stringify(s)} vs ${JSON.stringify(g)}`);
+      }
+    });
+
+    // 3. Search space sizes
+    test('generateSearchSpace counts (Easy=360, Classic=1296, Hard=32768)', () => {
+      const easy = generateSearchSpace(PRESETS.easy);
+      const classic = generateSearchSpace(PRESETS.classic);
+      const hard = generateSearchSpace(PRESETS.hard);
+      assertEq(easy.length, 360, 'Easy size');
+      assertEq(classic.length, 1296, 'Classic size');
+      assertEq(hard.length, 32768, 'Hard size');
+      return `Easy=${easy.length}, Classic=${classic.length}, Hard=${hard.length}`;
+    });
+
+    // 4. Filter consistency
+    test('filterCandidates keeps exact secret and removes mismatches', () => {
+      const space = generateSearchSpace(PRESETS.classic);
+      const secret = [2, 5, 5, 1];
+      const guess = [0, 5, 1, 5];
+      const fb = scoreCodes(secret, guess);
+      const filtered = filterCandidates(space, packCode(guess), fb, 4);
+      const secretInt = packCode(secret);
+      let found = false;
+      for (let i = 0; i < filtered.length; i++) {
+        if (filtered[i] === secretInt) found = true;
+        const cfb = scorePacked(filtered[i], packCode(guess), 4);
+        assertEq(cfb, fb, 'filtered candidate must match feedback');
+      }
+      assert(found, 'secret must remain in filtered candidates');
+      assert(filtered.length < space.length, 'filter must reduce pool');
+      return `Reduced 1296 → ${filtered.length}`;
+    });
+
+    // 5. Master AI Knuth Minimax: 25 Classic codes in <= 5 guesses
+    test('Master AI solves 25 Classic codes in ≤ 5 guesses (Knuth Minimax)', () => {
+      const classic = PRESETS.classic;
+      const allCodes = generateSearchSpace(classic);
+      const sampleSecrets = [
+        [0, 0, 0, 0], [1, 1, 1, 1], [5, 5, 5, 5], [0, 1, 2, 3], [5, 4, 3, 2],
+        [0, 0, 1, 1], [1, 1, 0, 0], [5, 5, 4, 3], [2, 3, 2, 3], [4, 0, 5, 1],
+        [3, 3, 3, 0], [0, 5, 0, 5], [1, 2, 3, 4], [4, 3, 2, 1], [2, 2, 2, 5],
+        [0, 1, 1, 2], [5, 0, 1, 5], [3, 4, 5, 0], [1, 4, 2, 5], [2, 0, 4, 4],
+        [5, 2, 1, 0], [3, 1, 3, 2], [4, 4, 0, 1], [0, 3, 5, 2], [5, 3, 4, 4]
+      ];
+      let maxTurns = 0;
+      let totalTurns = 0;
+      const t0 = performance.now();
+
+      for (const secret of sampleSecrets) {
+        let candidates = allCodes;
+        const history = [];
+        let solved = false;
+        for (let t = 1; t <= 10; t++) {
+          const choice = chooseNextGuess(candidates, allCodes, classic, 'master', history);
+          const fb = scoreCodes(secret, choice.guess);
+          history.push({ guess: choice.guess, feedback: fb });
+          candidates = filterCandidates(candidates, choice.guessInt, fb, 4);
+          if (fb.black === 4) {
+            solved = true;
+            if (t > maxTurns) maxTurns = t;
+            totalTurns += t;
+            assert(t <= 5, `Classic secret ${JSON.stringify(secret)} took ${t} guesses (> 5)`);
+            break;
+          }
+        }
+        assert(solved, `Failed to solve ${JSON.stringify(secret)}`);
+      }
+      const elapsed = Math.round(performance.now() - t0);
+      return `max=${maxTurns}, avg=${(totalTurns / sampleSecrets.length).toFixed(2)}, time=${elapsed}ms`;
+    });
+
+    // 6. Master AI performance & accuracy on Hard 5-peg/8-colour
+    test('Master AI solves Hard 5/8 codes within 12 tries & < 500ms', () => {
+      const hard = PRESETS.hard;
+      const allCodes = generateSearchSpace(hard);
+      const secrets = [
+        [0, 1, 2, 3, 4],
+        [7, 7, 5, 2, 0],
+        [3, 3, 3, 6, 6]
+      ];
+      const t0 = performance.now();
+      const counts = [];
+      for (const secret of secrets) {
+        let candidates = allCodes;
+        const history = [];
+        let solved = false;
+        for (let t = 1; t <= 12; t++) {
+          const choice = chooseNextGuess(candidates, allCodes, hard, 'master', history);
+          const fb = scoreCodes(secret, choice.guess);
+          history.push({ guess: choice.guess, feedback: fb });
+          candidates = filterCandidates(candidates, choice.guessInt, fb, 5);
+          if (fb.black === 5) {
+            solved = true;
+            counts.push(t);
+            break;
+          }
+        }
+        assert(solved, `Hard secret ${JSON.stringify(secret)} not solved in 12 tries`);
+      }
+      const elapsed = Math.round(performance.now() - t0);
+      assert(elapsed < 500, `Hard AI took too long: ${elapsed}ms`);
+      return `guesses=[${counts.join(', ')}], total=${elapsed}ms`;
+    });
+
+    // 7. findContradictions
+    test('findContradictions flags invalid draft and allows consistent draft', () => {
+      const history = [
+        { guess: [0, 0, 1, 1], feedback: { black: 0, white: 0 } },
+        { guess: [2, 2, 3, 3], feedback: { black: 2, white: 0 } }
+      ];
+      const bad = findContradictions([0, 2, 3, 4], history, 4);
+      assert(bad.length === 1 && bad[0].rowIndex === 0, 'Should flag row 0 contradiction');
+
+      const good = findContradictions([2, 4, 3, 5], history, 4);
+      assertEq(good.length, 0, 'Consistent draft should have 0 contradictions');
+    });
+
+    // 8. buildCoachHint & progressive hints & analyzeGame
+    test('buildCoachHint returns valid guess, nudge, explanation, and deductions', () => {
+      const cfg = PRESETS.classic;
+      const allCodes = generateSearchSpace(cfg);
+      const history = [{ guess: [0, 0, 1, 1], feedback: { black: 0, white: 0 } }];
+      const candidates = filterCandidates(allCodes, packCode([0, 0, 1, 1]), { black: 0, white: 0 }, 4);
+      const hint = buildCoachHint(candidates, allCodes, cfg, history);
+      assertEq(hint.suggestedGuess.length, 4, 'Hint length');
+      assertEq(hint.remainingCount, candidates.length, 'Remaining count');
+      assert(hint.deductions.eliminatedColours.includes(0), 'Colour 0 should be eliminated');
+      assert(hint.deductions.eliminatedColours.includes(1), 'Colour 1 should be eliminated');
+      assert(hint.nudge && hint.nudge.title && hint.nudge.message, 'Nudge must have title & message');
+      assert(hint.explanation && hint.explanation.zeroMatchRows.includes(1), 'Explanation should include 0-match Row #1');
+      assertEq(hint.explanation.eliminatedColours, [0, 1], 'Explanation eliminated colours');
+    });
+
+    test('buildCoachHint caps locked positions to 1 in explanation when solved', () => {
+      const cfg = PRESETS.classic;
+      const allCodes = generateSearchSpace(cfg);
+      const secret = [2, 3, 4, 5];
+      const history = [
+        { guess: [0, 0, 1, 1], feedback: scoreCodes(secret, [0, 0, 1, 1]) },
+        { guess: [2, 3, 4, 5], feedback: { black: 4, white: 0 } }
+      ];
+      const candidates = new Int32Array([packCode(secret)]);
+      const hint = buildCoachHint(candidates, allCodes, cfg, history);
+      assertEq(hint.explanation.totalLockedCount, 4, 'All 4 slots are locked');
+      assert(hint.explanation.singleLockedHint !== null, 'Single locked hint should exist');
+      assertEq(hint.explanation.singleLockedHint.position, 0, 'Only first locked slot revealed');
+      assertEq(hint.explanation.allColoursKnown, true, 'All colours known');
+    });
+
+    test('buildCoachHint detects duplicate minColourCounts and zeroExactRows', () => {
+      const cfg = PRESETS.classic;
+      const allCodes = generateSearchSpace(cfg);
+      const history = [
+        { guess: [0, 0, 1, 1], feedback: { black: 0, white: 0 } },
+        { guess: [2, 2, 2, 3], feedback: { black: 0, white: 0 } },
+        { guess: [4, 4, 5, 5], feedback: { black: 0, white: 4 } }
+      ];
+      let candidates = allCodes;
+      for (const h of history) {
+        candidates = filterCandidates(candidates, packCode(h.guess), h.feedback, 4);
+      }
+      const hint = buildCoachHint(candidates, allCodes, cfg, history);
+      assertEq(hint.explanation.allColoursKnown, true, 'All colours known for {4,4,5,5}');
+      assert(hint.explanation.zeroExactRows.includes(3), 'Row 3 is zero-exact');
+      assertEq(
+        hint.explanation.minColourCounts,
+        [
+          { colour: 4, minCount: 2 },
+          { colour: 5, minCount: 2 }
+        ],
+        'Duplicate minimum counts detected'
+      );
+      return `candidates=${candidates.length}, zeroExact=${JSON.stringify(hint.explanation.zeroExactRows)}`;
+    });
+
+    test('analyzeGame returns turnBreakdown and Master AI benchmark', () => {
+      const cfg = PRESETS.classic;
+      const secret = [2, 3, 4, 5];
+      const history = [
+        { guess: [0, 0, 1, 1], feedback: scoreCodes(secret, [0, 0, 1, 1]) },
+        { guess: [2, 3, 4, 5], feedback: { black: 4, white: 0 } }
+      ];
+      const analysis = analyzeGame(secret, history, cfg);
+      assertEq(analysis.initialCount, 1296, 'Initial count');
+      assertEq(analysis.turnBreakdown.length, 2, 'Turn breakdown length');
+      assertEq(analysis.turnBreakdown[1].after, 1, 'Last turn narrows to 1');
+      assert(analysis.aiWon && analysis.aiGuessesCount <= 5, 'AI benchmark <= 5');
+      return `AI solved in ${analysis.aiGuessesCount} tries`;
+    });
+
+    // Render results
+    let passed = 0;
+    for (const r of results) {
+      if (r.ok) passed++;
+      const li = document.createElement('li');
+      li.className = r.ok ? 'pass' : 'fail';
+      li.textContent = `${r.ok ? 'PASS' : 'FAIL'} — ${r.name}${r.detail ? ` (${r.detail})` : ''}`;
+      resultsEl.appendChild(li);
+    }
+
+    const allOk = passed === results.length;
+    summaryEl.className = `summary ${allOk ? 'pass' : 'fail'}`;
+    summaryEl.textContent = `${passed} / ${results.length} tests passed`;
+    window.__TEST_SUMMARY__ = { passed, total: results.length, allOk, results };
+  </script>
+</body>
+</html>
